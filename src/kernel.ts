@@ -677,7 +677,7 @@ export function resolveDims(dims: Dim[], bodies: Map<number, Shape3D>, names: Ma
   return { ok, bad };
 }
 const SHEETS = { A4: [297, 210], A3: [420, 297] }, SCALES = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
-const num = (x: number) => (Math.round(x * 10) / 10).toString().replace('.', ','); // deutsche Schreibweise
+const num = (x: number, n = 1e4) => (Math.round(x * n) / n).toString().replace('.', ','); // deutsche Schreibweise
 
 // Technische Zeichnung auf einem Blatt (quer): drei Ansichten mit Gesamtmaßen, Iso-Ansicht, Rahmen und Schriftfeld.
 // Maßstab = größter Normmaßstab, bei dem alles auf das Blatt passt
@@ -705,7 +705,7 @@ export function sheetSVG(body: Shape3D, info: SheetInfo, dims: DimGeo[] = [], la
   const ratio = (k: number) => k >= 1 ? `${k}:1` : `1:${Math.round(1 / k)}`;
   const paths = (d: Drawing, attrs = '') => { try { return d.toSVGPaths().flat().map(p => `<path d="${p}"${attrs}/>`).join(''); } catch { return ''; } };
   let out = '';
-  const len = (mm: number) => info.unit === 'in' ? (Math.round(mm / 25.4 * 1000) / 1000).toString().replace('.', ',') : num(mm);
+  const len = (mm: number) => num(info.unit === 'in' ? mm / 25.4 : mm); // volle Maße: 5,75 darf auf dem Blatt nicht 5,8 werden
   views.forEach((v, i) => { // Pfade sind y-gespiegelt (SVG); linke obere Ecke der Ansicht auf pos legen
     const [[ax], [, by]] = bb[i];
     out += `<g transform="translate(${pos[i][0] - k * ax} ${pos[i][1] + k * by}) scale(${k})" stroke-width="${0.5 / k}">`
@@ -744,7 +744,7 @@ export function sheetSVG(body: Shape3D, info: SheetInfo, dims: DimGeo[] = [], la
       + `<text x="${cx}" y="${cy + R + 6}" text-anchor="middle">B (${ratio(K)})</text>`;
   }
   for (const d of dims) {
-    const t = `${d.t === 'dia' ? '⌀' : d.t === 'rad' ? 'R' : ''}${d.t === 'ang' ? num(d.val) : len(d.val)}${d.t === 'ang' ? '°' : ''}${d.tol ? ' ' + d.tol : ''}`;
+    const t = `${d.t === 'dia' ? '⌀' : d.t === 'rad' ? 'R' : ''}${d.t === 'ang' ? num(d.val, 10) : len(d.val)}${d.t === 'ang' ? '°' : ''}${d.tol ? ' ' + d.tol : ''}`;
     out += `<g stroke-width="0.25" data-dim="${d.id}">${dimSVG(d, d.pts.map(p => S(d.v, p)), (d.rv ?? 0) * k, esc(t), arrow)}</g>`;
   }
   // Rahmen und Schriftfeld (unten rechts)

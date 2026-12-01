@@ -10,7 +10,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { openSheetEditor, showSheet } from './sheetEditor';
 import { askSave, baseName, initialFile, isDesktop, onCloseRequested, openFile, readFile, saveAs, setTitle, writeFile } from './desktop';
-import { alignShift, shiftSketch, evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
+import { canAux, withAux, alignShift, shiftSketch, evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
 import { fromBase64, isImageFile, isMeshFile, meshPositions, toBase64 } from './refmesh';
 import type { BodyMesh, FromWorker, ToWorker } from './kernel.worker';
 import type { SheetExtra } from './kernel';
@@ -612,7 +612,7 @@ const pairsOf = (pts: THREE.Vector3[]) => pts.slice(1).flatMap((p, i) => [...pts
 // Hilfslinie gestrichelt in Neongrün, auch ausgewählt (nie Orange/Blau wie Skizzen; hebt sich von hellen Flächen und dunklem Grund ab), offene Skizzenlinie durchgezogen.
 // Sichtbar ist die dicke Linie; die unsichtbare dünne bleibt zum Anklicken, userData.aux = ID
 function auxLine(f: Extrude) {
-  const pts = outline(f.pts!, !f.open).map(([x, y]) => V(f.o).addScaledVector(V(f.u), x).addScaledVector(V(f.v), y));
+  const pts = (f.pts ? contour(f.pts, f.smooth, !f.open) : shapeOf(f).getPoints(32).map(v => [v.x, v.y])).map(([x, y]) => V(f.o).addScaledVector(V(f.u), x).addScaledVector(V(f.v), y));
   if (!f.open) pts.push(pts[0]);
   const color = f.aux ? 0x7dff2e : f.id === selId ? 0xffa64d : 0x4da3ff, r = pxSize();
   const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
@@ -707,7 +707,7 @@ function nameOf(f: Feature) {
   if (f.type === 'combine') return `#${f.a} ${{ fuse: '+', cut: '−', common: '∩' }[f.op]} #${f.b}`;
   if (f.type === 'text') return `Text „${f.text.length > 12 ? f.text.slice(0, 12) + '…' : f.text}“`;
   if (!isExtrude(f)) return f.type === 'fillet' ? 'Rundung' : 'Fase';
-  if (f.aux) return 'Hilfslinie';
+  if (f.aux) return f.pts ? 'Hilfslinie' : 'Konstruktion';
   if (f.type === 'line') return f.rib ? 'Rippe' : 'Linie';
   if (f.ball) return 'Kugel';
   if (f.rev) return f.sub ? 'Nut' : 'Drehkörper';
@@ -853,9 +853,10 @@ const gridStep = () => (display.grid || autoStep(pxSize() / U())) * U(); // Rast
 const pullStep = () => Math.min((U() > 1 ? 0.05 : 0.5) * U(), gridStep()); // Raster beim Ziehen von Höhe, Radius, Abstand
 // Einheit nur für Anzeige und Eingabe; das Modell rechnet immer in mm
 const U = () => display.unit === 'in' ? 25.4 : 1;
-const fmt = (mm: number, d = 1) => (mm / U()).toFixed(U() > 1 ? d + 2 : d);      // Zahl in der Anzeigeeinheit
-const len = (mm: number, d = 1) => `${fmt(mm, d)} ${display.unit}`;              // mit Einheit
-const uval = (mm: number) => +(mm / U()).toFixed(U() > 1 ? 4 : 2);               // Wert für Eingabefelder
+const uval = (mm: number) => +(mm / U()).toFixed(4);                             // Wert für Eingabefelder; 4 Stellen fangen nur Rechenrauschen ab
+const fmt = (mm: number) => String(uval(mm));                                    // Zahl in der Anzeigeeinheit, ungerundet (5.75, nicht 5.8)
+const len = (mm: number) => `${fmt(mm)} ${display.unit}`;                        // mit Einheit
+const rough = (mm: number) => `≈ ${(mm / U()).toFixed(U() > 1 ? 4 : 2)} ${display.unit}`; // Länge aus dem Anzeige-Netz, nur angenähert
 // Eingabe → mm; Zahl oder Ausdruck mit Parametern (F7), Fehler als Hinweis
 const mmOf = (inp: HTMLInputElement) => {
   if (!inp.value.trim()) return NaN;
@@ -1942,6 +1943,17 @@ function renderPanel() {
   panel.insertAdjacentHTML('beforeend', `<p style="color:var(--muted);margin:6px 0 4px">Bezug nur unsicher wiedergefunden (gelb). Passt die Lage, hier bestätigen.</p><button class="confirm">Bezug übernehmen</button>`);
   panel.querySelector<HTMLButtonElement>('.confirm')!.onclick = () => { pushHistory(); Object.assign(f, c); confirms.delete(f.id); refresh(); };
 }
+// Knopf „Konstruktion“: wandelt die Skizze und alle mitmarkierten um und zurück
+const auxHtml = (f: Extrude) => canAux(f) ? `<button class="act toAux" title="Konstruktion bildet keine Fläche und keinen Körper, dient nur zum Einrasten (grün gestrichelt)">${f.aux ? 'Zurück zur Skizze' : 'Zu Konstruktion machen'}</button>` : '';
+function bindAux(f: Extrude) {
+  const b = panel.querySelector<HTMLButtonElement>('.toAux');
+  if (b) b.onclick = () => {
+    const all = [f, ...[...multi].map(getById).filter((g): g is Extrude => !!g && g !== f && isExtrude(g) && canAux(g))];
+    const next = new Map(all.map(g => [g.id, withAux(g, !f.aux)]));
+    if ([...next.values()].includes(null)) return showNotice('Geht nicht: diese geschlossene Form hat keine Fläche (zu klein oder überkreuzt)');
+    pushHistory(); features = features.map(g => next.get(g.id) ?? g); refresh();
+  };
+}
 function renderFeaturePanel() {
   const f = getSel();
   panel.classList.remove('wide');
@@ -1950,12 +1962,13 @@ function renderFeaturePanel() {
   if (!f && selBody !== null) { panel.style.display = 'block'; return renderBodyPanel(selBody); }
   if (!f) { panel.style.display = 'none'; return; }
   panel.style.display = 'block';
-  if (isExtrude(f) && noFace(f)) {
+  if (isExtrude(f) && noFace(f) && f.pts) { // Rechteck und Kreis als Konstruktion: unten, mit ihren Maßfeldern
     panel.innerHTML = `<h3>${esc(nameOf(f))} #${f.id}</h3><p style="color:var(--muted);margin:4px 0">${f.aux ? 'Bildet keine Fläche, dient zum Einrasten.' : 'Offene Linie, bildet keine Fläche (Klick auf den Anfangspunkt beim Zeichnen schließt zur Fläche).'} Punkte ziehen = ändern.</p>`
       + (f.type === 'line' && bodyIds.includes(bodyOf(f)) ? (f.rib ? `<label title="Wand mittig auf der Skizzenebene, quer zur Linie bis an den Körper; 0 = keine Rippe">Rippe, Dicke <input type="number" step="0.5" min="0" class="rib" value="${uval(f.rib)}"></label>`
         : `<button class="act rib" title="Wand mittig auf der Skizzenebene, quer zur Linie bis an den Körper">Rippe</button>`)
         + (linePlane(f, 0) ? `<button class="act cut">Körper hier teilen</button>` : `<p style="color:var(--muted);margin:4px 0">Teilen geht nur an einer geraden Linie.</p>`) : '')
-      + `<button class="del">Löschen</button>`;
+      + auxHtml(f) + `<button class="del">Löschen</button>`;
+    bindAux(f);
     const rib = panel.querySelector<HTMLElement>('.rib');
     if (rib instanceof HTMLButtonElement) rib.onclick = () => { pushHistory(); f.rib = 3; refresh(); };
     else if (rib instanceof HTMLInputElement) rib.onchange = () => { const v = mmOf(rib); if (!isFinite(v) || v < 0) return refresh(); pushHistory(); if (v > 0) f.rib = v; else delete f.rib; refresh(); };
@@ -2045,13 +2058,14 @@ function renderFeaturePanel() {
     : f.p.ry ? [['Mitte X', 'p.cx'], ['Mitte Y', 'p.cy'], ['Halbachse X', 'p.r'], ['Halbachse Y', 'p.ry'], ['Höhe', 'd']]
     : f.type === 'circle' ? [['Mitte X', 'p.cx'], ['Mitte Y', 'p.cy'], ['Radius', 'p.r'], ['Höhe', 'd']]
     : [['Höhe', 'd']];
+  if (f.aux) fields.pop(); // Konstruktion hat keine Höhe
   if (f.rev) fields.splice(-1, 1, ...f.ball ? [] : [['Winkel °', 'rev']]);
   const get = (k: string): number => k.split('.').reduce((o: any, p) => o[p], f);
   const name = nameOf(f);
-  const other = multi.size === 1 ? getById([...multi][0]) : undefined, loftTo = isFlat(f) && other && isExtrude(other) && isFlat(other) ? other : null;
+  const other = multi.size === 1 ? getById([...multi][0]) : undefined, loftTo = isFlat(f) && !f.aux && other && isExtrude(other) && isFlat(other) && !noFace(other) ? other : null;
   const revHtml = `<label>Drehen um <select class="revAx"><option value="">–</option><option value="u">x-Achse der Skizze</option><option value="v">y-Achse der Skizze</option><option value="edge">Kante anklicken …</option></select></label>`;
   // Seltenes zugeklappt (T10.14)
-  const more = (isFlat(f) && !f.and && !f.smooth ? `<label>Versatz <input type="number" step="0.5" value="${uval(2)}" class="off"></label><button class="act addOff">Versatz anlegen</button>` : '') +
+  const more = f.aux ? '' : (isFlat(f) && !f.and && !f.smooth ? `<label>Versatz <input type="number" step="0.5" value="${uval(2)}" class="off"></label><button class="act addOff">Versatz anlegen</button>` : '') +
     (isFlat(f) && !f.rev ? revHtml : '') +
     (isFlat(f) ? `<button class="act sw" data-ax="u">Zug: Pfad zeichnen</button><button class="act sw" data-ax="v">Zug: Pfad quer dazu</button>` : '') +
     (!loftTo && isFlat(f) ? `<p style="color:var(--muted);margin:4px 0">Übergang: zweite Skizze mit Shift+Klick dazu</p>` : '') +
@@ -2068,10 +2082,11 @@ function renderFeaturePanel() {
     (f.rev ? `<label>Abziehen (${f.ball ? 'Loch' : 'Nut'}) <input type="checkbox" class="sub"${f.sub ? ' checked' : ''} style="width:auto"></label>` : '') + // Kugel abziehen = Halbkugel-Mulde
     (loftTo ? `<button class="act loft">Übergang (Loft) zu ${esc(nameOf(loftTo))} #${loftTo.id}</button>` : '') +
     features.filter((g): g is Pattern => g.type === 'pattern' && g.src.includes(f.id)).map(g => `<button class="act toPat" data-id="${g.id}">Im ${esc(nameOf(g))} #${g.id} – bearbeiten</button>`).join('') +
-    `<button class="del">Löschen</button>` +
+    auxHtml(f) + `<button class="del">Löschen</button>` +
     (more ? `<details class="more"${moreOpen ? ' open' : ''}><summary>Mehr</summary>${more}</details>` : '');
   panel.querySelector<HTMLDetailsElement>('details.more')?.addEventListener('toggle', e => moreOpen = (e.target as HTMLDetailsElement).open);
   panel.querySelectorAll<HTMLButtonElement>('.toPat').forEach(b => b.onclick = () => { clearSel(); selId = +b.dataset.id!; refresh(); });
+  bindAux(f);
   if (f.type === 'poly' && !f.smooth) bindCons(f);
   const revAx = panel.querySelector<HTMLSelectElement>('.revAx');
   if (revAx) { // Skizze zum Drehkörper machen bzw. Achse wechseln; „–“ = wieder flache Skizze
@@ -2157,7 +2172,7 @@ const angleOf = (pts: number[][], i: number, j: number) => {
 };
 const CON_TEXT = { len: 'Länge', h: 'waagrecht', v: 'senkrecht', par: '∥', perp: '⟂', eq: '=', ang: '∠', fix: 'fest', rad: 'R', tan: 'tangential an' };
 const arcR = (pts: number[][], i: number) => { const a = pts[i], b = pts[(i + 1) % pts.length], c = a[2]; return Math.hypot(b[0] - a[0], b[1] - a[1]) * (1 + c * c) / (4 * Math.abs(c)); };
-const conText = (c: Con) => c.t === 'len' ? `Seite ${c.i + 1} = ${len(c.val!, 2)}` : c.t === 'fix' ? `Punkt ${c.i + 1} fest` : c.t === 'rad' ? `Bogen ${c.i + 1}: R ${len(c.val!, 2)}`
+const conText = (c: Con) => c.t === 'len' ? `Seite ${c.i + 1} = ${len(c.val!)}` : c.t === 'fix' ? `Punkt ${c.i + 1} fest` : c.t === 'rad' ? `Bogen ${c.i + 1}: R ${len(c.val!)}`
   : c.t === 'ang' ? `Seite ${c.i + 1} ∠ Seite ${c.j! + 1} = ${+c.val!.toFixed(2)}°` : c.j === undefined ? `Seite ${c.i + 1} ${CON_TEXT[c.t]}` : `Seite ${c.i + 1} ${CON_TEXT[c.t]} Seite ${c.j + 1}`;
 function consHtml(f: Extrude) {
   const pts = f.pts!, sides = pts.map((_, i) => i).filter(i => !pts[i][2]), has = (t: Con['t'], i: number) => f.cons?.some(c => c.t === t && c.i === i);
@@ -3120,9 +3135,9 @@ function measureObject() {
     const m = eh.object.parent!, groups: Int32Array = m.userData.edges, r = groups && range(groups, eh.index!);
     if (!r) return;
     const k = groups.findIndex((x, i) => i % 2 === 0 && x === r[0]), e = edgeInfo(m, k);
-    const text = e.straight ? `Länge ${len(e.length, 2)}` : e.closed && e.centre ? `⌀ ${len(2 * e.r, 2)} · R ${len(e.r, 2)}` : e.centre ? `R ${len(e.r, 2)} · Bogenlänge ${len(e.length, 2)}` : `Länge ${len(e.length, 2)}`;
+    const text = e.straight ? `Länge ${len(e.length)}` : e.closed && e.centre ? `⌀ ${len(2 * e.r)} · R ${len(e.r)}` : e.centre ? `R ${len(e.r)} · Bogenlänge ${rough(e.length)}` : `Länge ${rough(e.length)}`;
     setMeasureLabel(e.mid ?? e.pts[Math.floor(e.pts.length / 2)], text);
-    return showHint(text + (e.closed && e.centre ? ` · Umfang ${len(2 * Math.PI * e.r, 2)}` : '')); // Umfang aus dem Radius, die Netzlänge ist etwas kürzer
+    return showHint(text + (e.closed && e.centre ? ` · Umfang ${len(2 * Math.PI * e.r)}` : '')); // Umfang aus dem Radius, die Netzlänge ist etwas kürzer
   }
   const h = pick().face;
   if (fh && h?.tri) {
@@ -3145,10 +3160,10 @@ function showMeasure() {
     return showHint(`Winkel ${deg.toFixed(2)}° · Ergänzung ${(180 - deg).toFixed(2)}°`);
   }
   const [a, b] = measure, d = b.clone().sub(a);
-  setMeasureLabel(a.clone().add(b).multiplyScalar(0.5), len(d.length(), 2));
+  setMeasureLabel(a.clone().add(b).multiplyScalar(0.5), len(d.length()));
   // Achsen wie in der Exportdatei: X = x, Y = −z, Z = y
   const [n1, n2] = measureN, ang = n1 && n2 ? ` · Winkel der Flächen ${(Math.acos(Math.max(-1, Math.min(1, n1.dot(n2)))) * 180 / Math.PI).toFixed(1)}°` : '';
-  showHint(`Abstand ${len(d.length(), 2)} · ΔX ${fmt(d.x, 2)} · ΔY ${fmt(-d.z, 2)} · ΔZ ${fmt(d.y, 2)}${ang}`);
+  showHint(`Abstand ${len(d.length())} · ΔX ${fmt(d.x)} · ΔY ${fmt(-d.z)} · ΔZ ${fmt(d.y)}${ang}`);
 }
 
 // ---------- Ansichten ----------

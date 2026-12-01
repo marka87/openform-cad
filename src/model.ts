@@ -169,6 +169,18 @@ export function nutTrap(f: Extrude, size: string, id: number): (Extrude & { name
 export const isExtrude = (f: Feature): f is Extrude => f.type === 'rect' || f.type === 'circle' || f.type === 'poly' || f.type === 'line';
 // Bildet keine Fläche: Hilfslinie oder offene Skizzenlinie (nie extrudiert, nicht in Bereichen)
 export const noFace = (f: Extrude) => !!f.aux || f.type === 'line';
+// Nur flache Skizzen: was schon Körper ist (Höhe, Rippe, Bereich), kann keine Konstruktion werden
+export const canAux = (f: Extrude) => isFlat(f) && !f.and && !f.rib;
+// Skizze ⇄ Konstruktion (bildet keine Fläche, nur zum Einrasten); Rechteck und Kreis behalten Art und Maße.
+// null = geht nicht zurück: geschlossene Form ohne Fläche
+export function withAux(f: Extrude, on: boolean): Extrude | null {
+  const g = structuredClone(f);
+  if (on) return { ...g, aux: true, type: g.type === 'line' ? 'poly' : g.type }; // offene Hilfslinie ist poly + open
+  delete g.aux; delete g.src; // normale Skizze wandert nicht mehr mit einer Projektion
+  if (g.open) g.type = 'line';
+  else if (g.pts && !polyFeature(g, g.pts, g.id, false, g.smooth)) return null;
+  return g;
+}
 // Flache Skizze: weder extrudiert noch gedreht
 // Drehachse eines Drehkörpers als Punkt + Einheitsrichtung und die Richtung w in der Skizzenebene quer dazu
 export function revAxis(f: Extrude) {

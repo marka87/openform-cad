@@ -5,7 +5,7 @@ import opencascade from 'replicad-opencascadejs';
 import { cast, getOC, makeCompound, makeCylinder, makeLine, measureVolume, setOC, type Shape3D } from 'replicad';
 import { shownEdges, newCache, buildBody, forExport, invalidBodies, loadStep, sheetSVG, to3MF } from './kernel';
 import { pieceAt, trimFeatures } from './trim';
-import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, shiftSketch, alignShift, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
+import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, shiftSketch, alignShift, withAux, canAux, regionFeature, keyPoints, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
 
 beforeAll(async () => { setOC(await (opencascade as any)()); });
 const valid = (sh: any) => { const c = new (getOC() as any).BRepCheck_Analyzer(sh.wrapped, true, false), ok = c.IsValid(); c.delete(); return ok; };
@@ -570,6 +570,34 @@ test('Skizze verschieben: landet erst das Raster knapp neben der Flucht, gewinnt
   expect(alignShift([-13.65, 2.2], [[-13.4, 50]], 0.16, grid)).toEqual({ d: [-13.4, 2], hit: true }); // vorher −13,5 = Spalt 0,1
   expect(alignShift([-12.9, 2.2], [[-13.4, 50]], 0.16, grid)).toEqual({ d: [-13, 2], hit: false });
   expect(alignShift([-13.65, 2.2], [], 0.16, grid).d).toEqual([-13.5, 2]);                           // Ausrichten aus
+});
+
+test('Skizze ⇄ Konstruktion: ohne Verlust hin und zurück, bildet keinen Bereich und keinen Körper (T18)', () => {
+  const r = rect(GROUND, [10, 8], [0, 0], 1, 0, false), k = circle(GROUND, [5, 4], 2, 2, 0, false);
+  const line = { ...r, id: 3, type: 'line', p: {}, pts: [[0, 0], [10.8162, 0]], open: true } as Extrude;
+  const spline = { ...r, id: 4, type: 'poly', p: {}, pts: [[0, 0], [10, 0], [5, 8]], smooth: true } as Extrude;
+  for (const f of [r, k, line, spline]) {
+    const a = withAux(f, true)!;
+    expect(a.aux).toBe(true);
+    expect(keyPoints(a)).toEqual(keyPoints(f));                                 // Einrastpunkte bleiben
+    expect(withAux(a, false)).toEqual(f);
+  }
+  expect(withAux(line, true)).toMatchObject({ type: 'poly', open: true });      // wie eine gezeichnete Hilfslinie
+  expect(regionFeature([r, k], r, [5, 0, -4], 9)).not.toBeNull();
+  expect(regionFeature([r, withAux(k, true)!], r, [5, 0, -4], 9)).toBeNull();   // Konstruktion teilt die Fläche nicht
+  const kasten = rect(GROUND, [0, 0], [10, 8], 5, 5, false), alle = [r, k, spline, line].map(f => withAux(f, true)!);
+  const gebaut = buildBody([kasten, ...alle]);
+  expect([...gebaut.errors]).toEqual([]);
+  expect(measureVolume(gebaut.body!)).toBeCloseTo(400, 6);
+  expect([r, kasten, { ...line, rib: 3 }, { ...r, and: [] }].map(canAux)).toEqual([true, false, false, false]);
+  expect(withAux({ ...spline, smooth: undefined, aux: true, pts: [[0, 0], [10, 0]] }, false)).toBeNull(); // geschlossen ohne Fläche
+});
+
+test('Zeichnung zeigt Maße ungerundet (T18)', () => {
+  const b = buildBody([rect(GROUND, [0, 0], [25.75, 10.8162], 1, 5.75, false)]).body!;
+  const info = { sheet: 'A4' as const, title: 't', material: '', date: '' };
+  for (const t of ['>25,75<', '>10,8162<', '>5,75<']) expect(sheetSVG(b, info)).toContain(t);
+  expect(sheetSVG(b, { ...info, unit: 'in' })).toContain('>1,0138<'); // 25,75 mm
 });
 
 test('Kreis an einer schrägen Hilfslinie spiegeln; kleinere Skizze hat die kleinere Fläche', () => {

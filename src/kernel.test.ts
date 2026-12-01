@@ -670,7 +670,7 @@ test('Maße in der Zeichnung: Bezug auf Modellpunkte und Kanten, folgen Änderun
 test('Zeichnung in Zoll: Gesamt- und Einzelmaße umgerechnet (T3.4)', () => {
   const r = buildBody([box()]);
   const svg = sheetSVG(r.body!, { sheet: 'A4', title: 'T', material: '', date: '', unit: 'in' });
-  expect(svg).toContain('>0,787<');                 // 20 mm
+  expect(svg).toContain('>0,7874<');                // 20 mm, ungerundet (T18)
   expect(svg).toContain('· Zoll');
 });
 
