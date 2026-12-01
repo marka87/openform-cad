@@ -10,7 +10,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { openSheetEditor, showSheet } from './sheetEditor';
 import { askSave, baseName, initialFile, isDesktop, onCloseRequested, openFile, readFile, saveAs, setTitle, writeFile } from './desktop';
-import { evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
+import { shiftSketch, evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
 import { fromBase64, isImageFile, isMeshFile, meshPositions, toBase64 } from './refmesh';
 import type { BodyMesh, FromWorker, ToWorker } from './kernel.worker';
 import type { SheetExtra } from './kernel';
@@ -222,17 +222,18 @@ function save() {
 }
 let hintAuto = false; // Hinweis zeigt nur den Grundtext: Lage unter der Maus darf ihn ersetzen, Meldungen nicht
 function showHint(text: string) { hintAuto = text === HINTS[tool]; $('hint').textContent = text + saveWarning; }
-const HELP = 'Fläche ziehen = extrudieren / Größe ändern · Kante wegziehen = runden, hineinschieben = fasen · Punkte einer ausgewählten Skizze ziehen · Linksziehen ins Leere = Rahmen auswählen · Strg/Shift+Klick = einzeln dazu/weg · Strg+A = alles · rechts ziehen = drehen · Mitte ziehen = verschieben';
+const HELP = 'Fläche ziehen = extrudieren / Größe ändern · senkrecht auf eine Skizze geschaut: ziehen = verschieben · Kante wegziehen = runden, hineinschieben = fasen · Punkte einer ausgewählten Skizze ziehen · Linksziehen ins Leere = Rahmen auswählen · Strg/Shift+Klick = einzeln dazu/weg · Strg+A = alles · rechts ziehen = drehen · Mitte ziehen = verschieben';
+const pullHint = (f: Extrude) => sketchFacing(f) ? 'ziehen = Skizze verschieben · Shift = frei · schräg draufschauen = hochziehen' : 'ziehen = hochziehen oder hineindrücken · senkrecht draufschauen = verschieben';
 // Ein Satz zur Lage unter der Maus (T10.13)
 function hoverHint(h: { face: Hit | null; edge: EdgeHit | null }) {
   if (!hintAuto || drag) return;
   const g = h.face?.grip, f = g && g.f;
   const hh = ray.intersectObjects(handles.children)[0]?.object.userData;
-  const text = hh?.edgeArrow ? 'in den Körper = runden · raus = fasen · zurück auf 0 = scharf' : hh?.push ? 'ziehen = hochziehen oder hineindrücken' : hh?.pnew ? 'ziehen = Muster in diese Richtung · mit Alt = nach beiden Seiten' : hh?.pk ? 'ziehen = Abstand des Musters ändern · mit Alt = nach beiden Seiten' : hh ? 'ziehen = Punkt verschieben'
+  const text = hh?.edgeArrow ? 'in den Körper = runden · raus = fasen · zurück auf 0 = scharf' : hh?.push ? pullHint(getById(hh.push) as Extrude) : hh?.pnew ? 'ziehen = Muster in diese Richtung · mit Alt = nach beiden Seiten' : hh?.pk ? 'ziehen = Abstand des Musters ändern · mit Alt = nach beiden Seiten' : hh ? 'ziehen = Punkt verschieben'
     : h.edge ? 'ziehen = runden · hinein = fasen'
     : !h.face ? 'ziehen = Rahmen auswählen · rechts ziehen = drehen'
     : !g || g.part === 'import' ? 'ziehen = Fläche versetzen'
-    : f && isExtrude(f) && isFlat(f) ? 'ziehen = hochziehen oder hineindrücken'
+    : f && isExtrude(f) && isFlat(f) ? pullHint(f)
     : g.part === 'edge' ? 'ziehen = Maß der Rundung oder Fase ändern'
     : g.part === 'plane' ? 'ziehen = Abstand der Ebene ändern'
     : g.part === 'r' ? 'ziehen = Radius ändern'
@@ -1266,10 +1267,10 @@ function markSnap(p: THREE.Vector3, color: number, size: number) {
   (snapMark.material as THREE.MeshBasicMaterial).color.setHex(color);
 }
 const onPlane = (pl: Frame, q: ArrayLike<number>) => Math.abs(V(q).sub(V(pl.o)).dot(V(pl.n))) < 1e-3;
-function snapPoints(pl: Frame): Vec[] {
+function snapPoints(pl: Frame, skip: Extrude[] = []): Vec[] { // skip: wird gerade verschoben
   const own = poly ? keyPoints({ ...poly.pl, id: 0, type: 'poly', p: {}, pts: poly.pts, d: 0 }) : []; // Punkte der Linie, die gerade entsteht
   const S = display.snap;
-  return [...S.points ? [[0, 0, 0] as Vec, ...own, ...features.filter(isExtrude).flatMap(f => keyPoints(f))] : [], ...S.body ? workPts.map(q => q.p) : []].filter(q => onPlane(pl, q));
+  return [...S.points ? [[0, 0, 0] as Vec, ...own, ...features.filter(isExtrude).filter(f => !skip.includes(f)).flatMap(f => keyPoints(f))] : [], ...S.body ? workPts.map(q => q.p) : []].filter(q => onPlane(pl, q));
 }
 // Körperkanten und Linien flacher Skizzen
 function snapSegs(pl: Frame | null, bodyEdges = true): Vec[][] {
@@ -1499,7 +1500,7 @@ function onDown(e: PointerEvent) {
     return;
   } else if (hp?.object.userData.push) { // ⇕-Pfeil: wie die Fläche ziehen, aber immer die ganze Skizze, kein Teilbereich (whole)
     const f = getById(hp.object.userData.push) as Extrude;
-    drag = { kind: 'push', f, f0: structuredClone(f), part: 'end', k: 1, whole: true, P0: hp.object.position.clone(), D: V(f.n).transformDirection(moveMatrix(movesAfter(live(), live().indexOf(f)))), sx: e.clientX, sy: e.clientY, started: false };
+    drag = shiftDrag(f, hp.object.position.clone(), e) ?? { kind: 'push', f, f0: structuredClone(f), part: 'end', k: 1, whole: true, P0: hp.object.position.clone(), D: V(f.n).transformDirection(moveMatrix(movesAfter(live(), live().indexOf(f)))), sx: e.clientX, sy: e.clientY, started: false };
   } else if (hp?.object.userData.edgeArrow) { // Kanten-Pfeil: wie die Kante selbst ziehen
     const ea = edgeArrowAt()!;
     drag = ea.op ? { kind: 'edge', f: ea.op, P0: V(ea.op.at), arrow: true, sx: e.clientX, sy: e.clientY, started: false }
@@ -1531,13 +1532,26 @@ function onDown(e: PointerEvent) {
     selId = g.f.id; selBody = null; edgeSel = []; detachGizmo(); refresh();
     if (g.part === 'import') return; // Import ohne Körpernummer: nur auswählen
     if (g.part === 'plane') { drag = { kind: 'plane', f: g.f, off0: g.f.off, P0: h.point, D: V(g.f.n), sx: e.clientX, sy: e.clientY, started: false }; controls.enabled = false; el.setPointerCapture(e.pointerId); return; }
-    drag = g.part === 'edge'
+    drag = isExtrude(g.f) && shiftDrag(g.f, h.point, e) || (g.part === 'edge'
       ? { kind: 'edge', f: g.f, P0: V(g.f.at), sx: e.clientX, sy: e.clientY, started: false }
-      : { kind: 'push', f: g.f, f0: structuredClone(g.f), part: g.part, k: g.k, i: g.i, P0: h.point, D: h.n, sx: e.clientX, sy: e.clientY, started: false };
+      : { kind: 'push', f: g.f, f0: structuredClone(g.f), part: g.part, k: g.k, i: g.i, P0: h.point, D: h.n, sx: e.clientX, sy: e.clientY, started: false });
   }
   if (drag?.kind === 'edge') edgeStart(drag);
   controls.enabled = false;
   el.setPointerCapture(e.pointerId);
+}
+
+// Senkrecht auf eine flache Skizze geschaut zeigt Hochziehen zum Betrachter: dort verschiebt Ziehen sie (und markierte in gleicher Richtung)
+const sketchFacing = (f: Extrude) => isFlat(f) && Math.abs(camera.getWorldDirection(new THREE.Vector3()).dot(V(f.n).transformDirection(moveMatrix(movesAfter(live(), live().indexOf(f)))))) > 0.999;
+function shiftDrag(f: Extrude, P0: THREE.Vector3, e: PointerEvent) {
+  if (!sketchFacing(f)) return null;
+  const M = moveMatrix(movesAfter(live(), live().indexOf(f)));
+  const all = [f, ...[...multi].map(getById).filter((g): g is Extrude => !!g && g !== f && isExtrude(g) && isFlat(g) && Math.abs(V(g.n).dot(V(f.n))) > 0.9999)];
+  const loc = (q: Vec) => toLocal(f, V(q)), others = snapPoints(f, all).map(loc);
+  return { kind: 'shift', f, f0: structuredClone(f), all: all.map(g => ({ f: g, f0: structuredClone(g) })), inv: M.clone().invert(), P0,
+    pl: { ...f, o: P0.toArray(), n: V(f.n).transformDirection(M).toArray() },
+    offs: keyPoints(f).map(loc).flatMap(a => others.map(b => [b[0] - a[0], b[1] - a[1]])), // Wege, bei denen ein eigener Punkt mit einem fremden fluchtet
+    sx: e.clientX, sy: e.clientY, started: false };
 }
 
 el.addEventListener('pointermove', onMove);
@@ -1686,6 +1700,16 @@ function onMove(e: PointerEvent) {
       if (constrain(drag.f, [drag.i])) drag.last = drag.f.pts; else drag.f.pts = drag.last ?? drag.f0.pts; // gezogener Punkt bleibt, Rest folgt
       rebuild();
       return showHud(e, `Punkt ${fmt(q[0])} / ${len(q[1])}`);
+    }
+    if (drag.kind === 'shift') {
+      const p = planeHit(drag.pl);
+      if (!p) return;
+      const a = toLocal(drag.f0, drag.P0.clone().applyMatrix4(drag.inv)), b = toLocal(drag.f0, p.applyMatrix4(drag.inv)), raw = [b[0] - a[0], b[1] - a[1]];
+      const { ax, ay } = e.shiftKey || !display.snap.lines ? { ax: null, ay: null } : alignTo(raw, drag.offs, 8 * pxSize());
+      const du = ax ? ax[0] : snap(raw[0], e), dv = ay ? ay[1] : snap(raw[1], e), w = V(drag.f0.u).multiplyScalar(du).addScaledVector(V(drag.f0.v), dv);
+      for (const o of drag.all) { Object.assign(o.f, structuredClone(o.f0)); shiftSketch(o.f, w.dot(V(o.f0.u)), w.dot(V(o.f0.v))); }
+      rebuild();
+      return showHud(e, `verschoben ${fmt(du)} / ${len(dv)}${ax || ay ? ' · ausgerichtet' : ''}`);
     }
     const s = lineParam(drag.P0, drag.D);
     if (s === null) return;
@@ -2118,7 +2142,7 @@ function renderFeaturePanel() {
     const ks = inp.dataset.k!.split('.'), key = ks.at(-1)!;
     const obj: any = ks.length > 1 ? f.p : f;
     if (key === 'd') delete f.thru;
-    if (f.type === 'rect' && (key === 'w' || key === 'h')) rectSize(f, key, Math.max(0.5, v));
+    if (f.type === 'rect' && (key === 'w' || key === 'h')) rectSize(f, key, (v < 0 ? -1 : 1) * Math.max(0.5, Math.abs(v)));
     else obj[key] = ['w', 'h', 'r', 'ry'].includes(key) ? Math.max(0.5, v) : key === 'rev' ? Math.max(1, Math.min(360, v)) : v;
     refresh();
   });
@@ -2241,7 +2265,7 @@ function buildDims(of?: Extrude, live = false) {
   const label = (text: string, at: number[], out: number[], target: string, lock = false, end?: number[]) => {
     const el = document.createElement('span');
     el.textContent = text; if (lock) el.className = 'lock';
-    el.title = 'Klicken = Maß tippen';
+    el.title = 'Klicken = Maß tippen' + (f.type === 'rect' && !f.mid ? ' · mit Minus (z. B. −17,3) wächst es in die andere Richtung' : '');
     el.onmousedown = e => e.preventDefault(); // Fokus nicht auf die Seite ziehen, sonst schließt das Eingabefeld sofort
     el.onclick = e => { e.stopPropagation(); editDim(el, target); };
     dims.append(el);
@@ -2436,11 +2460,6 @@ function faceBox(f: Extrude) {
   }
   return box[0] < box[1] && box[2] < box[3] ? box : null;
 }
-const shiftSketch = (f: Extrude, du: number, dv: number) => {
-  if (f.type === 'rect') { f.p.x += du; f.p.y += dv; } else if (f.type === 'circle') { f.p.cx += du; f.p.cy += dv; }
-  else f.pts = f.pts!.map(([x, y, ...r]) => [x + du, y + dv, ...r]);
-  delete f.src; // verschoben: wandert nicht mehr mit einer Projektion
-};
 function fillFace(src: Extrude, p: Pattern | null, gaps: number[]) {
   const box = faceBox(src);
   if (!box) return showHint('Unter der Skizze liegt keine ebene Körperfläche');

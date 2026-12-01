@@ -5,7 +5,7 @@ import opencascade from 'replicad-opencascadejs';
 import { cast, getOC, makeCompound, makeCylinder, makeLine, measureVolume, setOC, type Shape3D } from 'replicad';
 import { shownEdges, newCache, buildBody, forExport, invalidBodies, loadStep, sheetSVG, to3MF } from './kernel';
 import { pieceAt, trimFeatures } from './trim';
-import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
+import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, shiftSketch, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
 
 beforeAll(async () => { setOC(await (opencascade as any)()); });
 const valid = (sh: any) => { const c = new (getOC() as any).BRepCheck_Analyzer(sh.wrapped, true, false), ok = c.IsValid(); c.delete(); return ok; };
@@ -524,6 +524,24 @@ test('Rechteck aus der Mitte behält die Mitte: Maß tippen und Seite ziehen', (
   applyPush(ecke, ecke0, 'x1', 1, 3);
   rectSize(ecke, 'h', 5);
   expect(ecke.p).toEqual({ x: 0, y: 0, w: 13, h: 5 });
+});
+
+test('Rechteck: negatives Maß wächst in die andere Richtung; Skizze verschieben nimmt feste Punkte mit (T16)', () => {
+  const f = rect(GROUND, [-8, -3], [-4.1, 22.8], 1, 0, false); // wie beim Nutzer: 3,9 × 25,8
+  rectSize(f, 'w', -17.3);
+  expect(f.p.w).toBeCloseTo(17.3, 9);
+  expect(f.p.x + f.p.w).toBeCloseTo(-4.1, 9);                  // die andere Seite bleibt stehen
+  expect(f.p.y).toBe(-3);
+  const mitte = { ...rect(GROUND, [-5, -5], [5, 5], 2, 0, false), mid: true };
+  rectSize(mitte, 'w', -20);
+  expect(mitte.p).toMatchObject({ x: -10, w: 20 });            // aus der Mitte: Vorzeichen egal
+  shiftSketch(f, 1, 2);
+  expect(f.p.x + f.p.w).toBeCloseTo(-3.1, 9);
+  expect(f.p.y).toBeCloseTo(-1, 9);
+  const poly = { ...f, type: 'poly', p: {}, pts: [[0, 0], [10, 0, 0.5], [0, 10]], cons: [{ t: 'fix', i: 0, p: [0, 0] }, { t: 'len', i: 0, val: 10 }] } as Extrude;
+  shiftSketch(poly, 3, -4);
+  expect(poly.pts).toEqual([[3, -4], [13, -4, 0.5], [3, 6]]);  // Bogen bleibt
+  expect(poly.cons).toEqual([{ t: 'fix', i: 0, p: [3, -4] }, { t: 'len', i: 0, val: 10 }]);
 });
 
 test('Kreis an einer schrägen Hilfslinie spiegeln; kleinere Skizze hat die kleinere Fläche', () => {

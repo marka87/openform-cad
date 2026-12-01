@@ -864,10 +864,19 @@ export function applyPush(f: Extrude, f0: Extrude, part: Part, k: number, t: num
   }
 }
 // Breite oder Tiefe eines Rechtecks setzen; aus der Mitte gezogen bleibt die Mitte stehen
+// v < 0: Größe |v|, aber die gegenüberliegende Seite bleibt stehen (wächst in die andere Richtung)
 export function rectSize(f: Extrude, key: 'w' | 'h', v: number) {
-  const pos = key === 'w' ? 'x' : 'y';
-  if (f.mid) f.p[pos] -= (v - f.p[key]) / 2;
-  f.p[key] = v;
+  const pos = key === 'w' ? 'x' : 'y', size = Math.abs(v);
+  if (f.mid) f.p[pos] -= (size - f.p[key]) / 2;
+  else if (v < 0) f.p[pos] -= size - f.p[key];
+  f.p[key] = size;
+}
+// Skizze in ihrer Ebene verschieben
+export function shiftSketch(f: Extrude, du: number, dv: number) {
+  if (f.type === 'rect') { f.p.x += du; f.p.y += dv; } else if (f.type === 'circle') { f.p.cx += du; f.p.cy += dv; }
+  else f.pts = f.pts!.map(([x, y, ...r]) => [x + du, y + dv, ...r]);
+  for (const c of f.cons ?? []) if (c.p) c.p = [c.p[0] + du, c.p[1] + dv]; // feste Punkte gehen mit, sonst zieht der Löser sie zurück
+  delete f.src; // verschoben: wandert nicht mehr mit einer Projektion
 }
 // Fläche einer Skizze: unter übereinanderliegenden Skizzen gewinnt beim Anklicken die kleinste, sonst wäre der Kreis im Rechteck nicht erreichbar
 export function sketchArea(f: Extrude) {
