@@ -28,6 +28,7 @@ export interface Extrude extends Frame {
   rib?: number;              // Linie: Rippe (F5) mit dieser Dicke, quer zur Linie bis an den Körper
   thread?: { D: number; P: number }; // Kreis: echtes Gewinde (F4), Nenn-Ø D und Steigung P; Bolzen = Außen-, Bohrung = Innengewinde
   mid?: boolean;             // Rechteck aus der Mitte gezogen: Maßänderungen lassen die Mitte stehen
+  grow?: number[];           // Rechteck: Zugrichtung [x, y] ab der Startecke (±1, fehlt = +); Maßänderungen lassen diese Ecke stehen. Nicht in GEO: sonst gleichen sich Bereiche alter Dateien neu ab
   and?: Extrude[];           // Bereich: nur wo auch diese Skizzen liegen …
   not?: Extrude[];           // … und keine von diesen (Kopien der flachen Skizzen beim Ziehen)
   rs?: { f: number; and: number[]; not: number[]; k?: string }; // Bereich: Nummern der Quell-Skizzen, k = deren zuletzt übernommener Stand (syncRegions)
@@ -215,7 +216,7 @@ export function sketchFeature(type: Extrude['type'], pl: Frame, a: number[], b: 
   if (type === 'rect') {
     const w = Math.abs(bx - ax), h = Math.abs(by - ay);
     if (w < 0.5 || h < 0.5) return null;
-    return { ...base, type, p: { x: Math.min(ax, bx), y: Math.min(ay, by), w, h } };
+    return { ...base, type, p: { x: Math.min(ax, bx), y: Math.min(ay, by), w, h }, ...(bx < ax || by < ay) && { grow: [bx < ax ? -1 : 1, by < ay ? -1 : 1] } };
   }
   const r = Math.hypot(bx - ax, by - ay);
   return r < 0.5 ? null : { ...base, type, p: { cx: ax, cy: ay, r } };
@@ -486,6 +487,13 @@ export function alignTo(q: number[], pts: number[][], tol: number) {
   return { ax, ay };
 }
 
+// Verschieben um raw: je Achse an einem der Wege offs ausrichten, sonst Raster. Auch wenn erst das Raster knapp neben einem Weg
+// landet, gewinnt der Weg: sonst bleibt beim Heranzoomen ein Spalt von z. B. 0,1 mm
+export function alignShift(raw: number[], offs: number[][], tol: number, grid: (x: number) => number) {
+  const g = raw.map(grid), near = alignTo(raw, offs, tol), late = alignTo(g, offs, tol), ax = near.ax ?? late.ax, ay = near.ay ?? late.ay;
+  return { d: [ax ? ax[0] : g[0], ay ? ay[1] : g[1]], hit: !!(ax || ay) };
+}
+
 // Punkte einer Skizze zum Einrasten (Ecken, Mitten gerader Seiten bzw. Kreismittelpunkt), unten und oben
 // only 'mid' = nur Seitenmitten und Kreismitten (Beschriftung „Mitte“ beim Einrasten)
 export function keyPoints(f: Extrude, only?: 'mid'): Vec[] {
@@ -587,7 +595,7 @@ export function mirroredCopy(f: Extrude, id: number, m: Vec, c: Vec = [0, 0, 0])
     if (g.axisLine) h.axisLine = { p: mirrorPt(g.axisLine.p, m, c), d: R(g.axisLine.d) };
     h.o = R(sub(g.o, c)).map((x, i) => x + c[i]) as Vec;
     h.u = R(g.u); h.n = R(g.n); h.v = R(g.v).map(x => -x) as Vec;
-    if (g.type === 'rect') h.p = { ...p, y: -(p.y + p.h) };
+    if (g.type === 'rect') { h.p = { ...p, y: -(p.y + p.h) }; h.grow = [g.grow?.[0] ?? 1, -(g.grow?.[1] ?? 1)]; }
     else if (g.type === 'circle') h.p = { ...p, cy: -p.cy };
     else h.pts = g.pts!.map(q => q[2] ? [q[0], -q[1], -q[2]] : [q[0], -q[1]]);
     if (g.and) h.and = g.and.map(flip);
@@ -857,18 +865,18 @@ export function applyPush(f: Extrude, f0: Extrude, part: Part, k: number, t: num
     case 'start':
       f.o = f0.o.map((c, i) => c + m * f0.n[i]) as Vec; f.d = f0.d - m; return ['Höhe', f.d];
     case 'r': p.r = Math.max(0.5, p0.r + m); return ['Radius', p.r];
-    case 'x1': p.x = p0.x; p.w = p0.w; rectSize(f, 'w', Math.max(1, p0.w + (f.mid ? 2 : 1) * m)); return ['Breite', p.w];
+    case 'x1': p.w = Math.max(1, p0.w + (f.mid ? 2 : 1) * m); p.x = p0.x - (f.mid ? (p.w - p0.w) / 2 : 0); return ['Breite', p.w];
     case 'x0': p.w = Math.max(1, p0.w - (f.mid ? 2 : 1) * m); p.x = p0.x + (f.mid ? (p0.w - p.w) / 2 : p0.w - p.w); return ['Breite', p.w];
-    case 'y1': p.y = p0.y; p.h = p0.h; rectSize(f, 'h', Math.max(1, p0.h + (f.mid ? 2 : 1) * m)); return ['Tiefe', p.h];
+    case 'y1': p.h = Math.max(1, p0.h + (f.mid ? 2 : 1) * m); p.y = p0.y - (f.mid ? (p.h - p0.h) / 2 : 0); return ['Tiefe', p.h];
     case 'y0': p.h = Math.max(1, p0.h - (f.mid ? 2 : 1) * m); p.y = p0.y + (f.mid ? (p0.h - p.h) / 2 : p0.h - p.h); return ['Tiefe', p.h];
   }
 }
 // Breite oder Tiefe eines Rechtecks setzen; aus der Mitte gezogen bleibt die Mitte stehen
-// v < 0: Größe |v|, aber die gegenüberliegende Seite bleibt stehen (wächst in die andere Richtung)
+// Die Startecke bleibt stehen (grow); v < 0: Größe |v|, aber die gegenüberliegende Seite bleibt stehen (wächst in die andere Richtung)
 export function rectSize(f: Extrude, key: 'w' | 'h', v: number) {
   const pos = key === 'w' ? 'x' : 'y', size = Math.abs(v);
   if (f.mid) f.p[pos] -= (size - f.p[key]) / 2;
-  else if (v < 0) f.p[pos] -= size - f.p[key];
+  else if ((f.grow?.[key === 'w' ? 0 : 1] ?? 1) * v < 0) f.p[pos] -= size - f.p[key];
   f.p[key] = size;
 }
 // Skizze in ihrer Ebene verschieben

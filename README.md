@@ -47,7 +47,7 @@ startet die App mit Live-Neuladen. `npm run desktop:build` baut den Installer na
 | Spline | `S`, Punkte klicken – die Kurve läuft glatt hindurch; Klick auf den ersten Punkt oder `Enter` schließt |
 | Bereiche | Überschneiden sich flache Skizzen, zieht man nur den angeklickten Bereich (z. B. die Schnittmenge) |
 | Skizze verschieben | Senkrecht draufschauen (Leertaste) und die Skizze ziehen; Ecken und Seitenmitten rasten an anderen Punkten ein, Shift = frei. Schräg draufgeschaut zieht dasselbe die Skizze hoch |
-| Rechteck in die andere Richtung | Maß mit Minus tippen (z. B. −17,3): Größe 17,3, die gegenüberliegende Seite bleibt stehen |
+| Rechteckmaß tippen | Die Ecke, an der du angefangen hast, bleibt stehen; das Rechteck wächst in die gezogene Richtung. Mit Minus (z. B. −17,3) wächst es in die andere Richtung |
 | Versatz | Flache Skizze anklicken, im Seitenfeld Abstand eingeben (minus = nach innen) → „Versatz anlegen“ |
 | Muster / Spiegeln | Skizze anklicken (Strg+Klick = mehrere) → Seitenfeld „Muster / Spiegeln“: Achse (x/y der Skizze = in der Fläche, oder X/Y/Z), Anzahl, Abstand, ⇄ Richtung, „quer dazu“ für ein Raster → „Reihe entlang Achse“ legt einen Schritt „Muster“ an. Ausgewähltes Muster: Anzahl/Abstand ändern, orange Pfeile ziehen = Abstand; Kopien folgen der Quelle, Ziehen an einer Kopie drückt alle hinein. „Kreis um Achse“ und „Spiegeln“ legen ebenso einen Schritt an (Kreis-Muster: Anzahl im Feld) |
 | Punkte verschieben | Vieleck oder Spline anklicken (auch als Körper) – die Punkte erscheinen und lassen sich ziehen |

@@ -5,7 +5,7 @@ import opencascade from 'replicad-opencascadejs';
 import { cast, getOC, makeCompound, makeCylinder, makeLine, measureVolume, setOC, type Shape3D } from 'replicad';
 import { shownEdges, newCache, buildBody, forExport, invalidBodies, loadStep, sheetSVG, to3MF } from './kernel';
 import { pieceAt, trimFeatures } from './trim';
-import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, shiftSketch, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
+import { parseModel, ngonSidePts, roundCorners, THREAD_SPECS, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, ownerOf, coplanarBounds, applyPush, arcPoints, GROUND, isExtrude, linePlane, mirroredCopy, pullTogether, pushTo, rectSize, sameEdge, shiftSketch, alignShift, sketchArea, sketchFeature, sketchUsers, slotPts, type EdgeOp, type Extrude, type Feature, type Frame, type Loft, type Pattern, type Shell, type Sweep, type Vec } from './model';
 
 beforeAll(async () => { setOC(await (opencascade as any)()); });
 const valid = (sh: any) => { const c = new (getOC() as any).BRepCheck_Analyzer(sh.wrapped, true, false), ok = c.IsValid(); c.delete(); return ok; };
@@ -542,6 +542,34 @@ test('Rechteck: negatives Maß wächst in die andere Richtung; Skizze verschiebe
   shiftSketch(poly, 3, -4);
   expect(poly.pts).toEqual([[3, -4], [13, -4, 0.5], [3, 6]]);  // Bogen bleibt
   expect(poly.cons).toEqual([{ t: 'fix', i: 0, p: [3, -4] }, { t: 'len', i: 0, val: 10 }]);
+});
+
+test('Rechteck wächst beim Maßtippen von der Startecke weg, in alle vier Zugrichtungen (T17)', () => {
+  for (const sx of [1, -1]) for (const sy of [1, -1]) {
+    const f = rect(GROUND, [-4.1, -3], [-4.1 + sx * 3.9, -3 + sy * 5], 1, 0, false);
+    const start = () => [sx > 0 ? f.p.x : f.p.x + f.p.w, sy > 0 ? f.p.y : f.p.y + f.p.h];
+    rectSize(f, 'w', 17.3); rectSize(f, 'h', 25.8);
+    start().forEach((v, i) => expect(v).toBeCloseTo([-4.1, -3][i], 9));
+    rectSize(f, 'w', 2);                                        // kleiner werden ebenso
+    expect(start()[0]).toBeCloseTo(-4.1, 9);
+    const end = sx > 0 ? f.p.x + f.p.w : f.p.x;                 // Minus: das gezogene Ende bleibt
+    rectSize(f, 'w', -8);
+    expect(sx > 0 ? f.p.x + f.p.w : f.p.x).toBeCloseTo(end, 9);
+    const f0 = structuredClone(f);                              // Seite ziehen: immer die angefasste, egal wo angefangen wurde
+    applyPush(f, f0, 'x1', 1, 3); applyPush(f, f0, 'y1', 1, 2);
+    expect([f.p.x, f.p.y]).toEqual([f0.p.x, f0.p.y]);
+    const m = mirroredCopy(f, 2, [1, 0, 0]), welt = (g: Extrude, x: number, y: number) => g.o.map((o, i) => o + x * g.u[i] + y * g.v[i]);
+    const ecke = (g: Extrude) => welt(g, (g.grow?.[0] ?? 1) > 0 ? g.p.x : g.p.x + g.p.w, (g.grow?.[1] ?? 1) > 0 ? g.p.y : g.p.y + g.p.h);
+    const [a, b] = [ecke(f), ecke(m)];
+    expect(b[0]).toBeCloseTo(-a[0], 9); expect(b[2]).toBeCloseTo(a[2], 9); // gespiegelt: Startecke mitgespiegelt
+  }
+});
+
+test('Skizze verschieben: landet erst das Raster knapp neben der Flucht, gewinnt die Flucht (T17)', () => {
+  const grid = (x: number) => Math.round(x / 0.5) * 0.5;
+  expect(alignShift([-13.65, 2.2], [[-13.4, 50]], 0.16, grid)).toEqual({ d: [-13.4, 2], hit: true }); // vorher −13,5 = Spalt 0,1
+  expect(alignShift([-12.9, 2.2], [[-13.4, 50]], 0.16, grid)).toEqual({ d: [-13, 2], hit: false });
+  expect(alignShift([-13.65, 2.2], [], 0.16, grid).d).toEqual([-13.5, 2]);                           // Ausrichten aus
 });
 
 test('Kreis an einer schrägen Hilfslinie spiegeln; kleinere Skizze hat die kleinere Fläche', () => {

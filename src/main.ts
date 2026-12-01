@@ -10,7 +10,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { openSheetEditor, showSheet } from './sheetEditor';
 import { askSave, baseName, initialFile, isDesktop, onCloseRequested, openFile, readFile, saveAs, setTitle, writeFile } from './desktop';
-import { shiftSketch, evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
+import { alignShift, shiftSketch, evalExpr, varsIn, applyParams, dropStale, changedNumbers, usesNames, PARAM_NAME, parseModel, roundCorners, THREAD_SPECS, esc, isSlot, slotLength, slotMoveEnd, slotPull, slotRadius, coplanarBounds, THREADS, cutParam, extendOpen, bulge3, ellipseFeature, type Dim, type BodyMeta, MATERIALS, type RefPlane, bodyOf, pushTo, movesAfter, type Move, type Combine, isFlat, alignTo, applyPush, movedCopy, ngonPts, ngonSidePts, rect3Pts, slotPts, contour, endTangent, keyPoints, movePoint, snapTo, bodyCopy, dirSnap, autoStep, noFace, linePlane, offsetFeature, regionFeature, syncRegions, sketchUsers, GROUND, isCut, isExtrude, outline, ownerOf, polyFeature, sketchFeature, tangentBulge, type EdgeOp, type Shell, type Extrude, type Con, type Feature, type Frame, type Grip, type RefMesh, type RefImage, ORIGIN, type Import, type Offset, type Remove, type Draft, type Sweep, type Vec, type Pattern, type PatternDir, patternCopies, fillGrid, spanOf, PRINT_HOLES, NUTS, nutTrap, rectSize, sketchArea, pullTogether, sameEdge, bounds } from './model';
 import { fromBase64, isImageFile, isMeshFile, meshPositions, toBase64 } from './refmesh';
 import type { BodyMesh, FromWorker, ToWorker } from './kernel.worker';
 import type { SheetExtra } from './kernel';
@@ -1705,11 +1705,10 @@ function onMove(e: PointerEvent) {
       const p = planeHit(drag.pl);
       if (!p) return;
       const a = toLocal(drag.f0, drag.P0.clone().applyMatrix4(drag.inv)), b = toLocal(drag.f0, p.applyMatrix4(drag.inv)), raw = [b[0] - a[0], b[1] - a[1]];
-      const { ax, ay } = e.shiftKey || !display.snap.lines ? { ax: null, ay: null } : alignTo(raw, drag.offs, 8 * pxSize());
-      const du = ax ? ax[0] : snap(raw[0], e), dv = ay ? ay[1] : snap(raw[1], e), w = V(drag.f0.u).multiplyScalar(du).addScaledVector(V(drag.f0.v), dv);
+      const { d: [du, dv], hit } = alignShift(raw, e.shiftKey || !display.snap.lines ? [] : drag.offs, 8 * pxSize(), x => snap(x, e)), w = V(drag.f0.u).multiplyScalar(du).addScaledVector(V(drag.f0.v), dv);
       for (const o of drag.all) { Object.assign(o.f, structuredClone(o.f0)); shiftSketch(o.f, w.dot(V(o.f0.u)), w.dot(V(o.f0.v))); }
       rebuild();
-      return showHud(e, `verschoben ${fmt(du)} / ${len(dv)}${ax || ay ? ' · ausgerichtet' : ''}`);
+      return showHud(e, `verschoben ${fmt(du)} / ${len(dv)}${hit ? ' · ausgerichtet' : ''}`);
     }
     const s = lineParam(drag.P0, drag.D);
     if (s === null) return;
